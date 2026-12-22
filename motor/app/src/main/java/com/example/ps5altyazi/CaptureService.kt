@@ -169,14 +169,12 @@ class CaptureService : Service() {
             prepareTranslator()
             if (!paused && !busy) {
                 busy = true
-                // Overlay kendi çevirisini OCR'ın tekrar okumasını engellemek için kare alınırken gizle.
-                overlay.hide()
-                bg.postDelayed({
-                    if (!capture()) {
-                        busy = false
-                        main.post { if (lastShown.isNotEmpty() && !paused) overlay.show(lastShown, lastAnchorY) }
-                    }
-                }, 65L)
+                // Android ekran paylaşımında kullanıcı Remote Play uygulamasını tek başına seçer.
+                // Uygulama yakalamasında diğer uygulamanın overlay'i kareye girmez; gizleyip
+                // göstermek altyazının titremesine neden olur. Bu nedenle katmanı hiç kapatma.
+                bg.post {
+                    if (!capture()) busy = false
+                }
             }
             main.postDelayed(this, cfg.intervalMs.toLong())
         }
@@ -252,9 +250,6 @@ class CaptureService : Service() {
             img.close()
         }
 
-        // Kare overlay gizliyken alındı. Bitmap artık bağımsız; çeviriyi yeniden gösterebiliriz.
-        main.post { if (lastShown.isNotEmpty() && !paused) overlay.show(lastShown, lastAnchorY) }
-
         // Büyüt + gri tonlama + kontrast artır: OCR doğruluğu için
         val scale = (1500f / crop.width).coerceIn(1f, 3f)
         val out = Bitmap.createBitmap(
@@ -295,11 +290,11 @@ class CaptureService : Service() {
         val candidates = result.textBlocks.flatMap { it.lines }.mapNotNull { line ->
             val box = line.boundingBox ?: return@mapNotNull null
             val cleaned = OcrNoise.clean(line.text).trim()
-            if (cleaned.length < 3 || cleaned.count { it.isLetter() } < cleaned.length * 0.45) return@mapNotNull null
+            if (cleaned.length < 2 || cleaned.count { it.isLetter() } < cleaned.length * 0.35) return@mapNotNull null
             val centerX = box.centerX()
-            if (centerX < (ocrFrameWidth * 0.08f).toInt() || centerX > (ocrFrameWidth * 0.92f).toInt()) return@mapNotNull null
+            if (centerX < (ocrFrameWidth * 0.01f).toInt() || centerX > (ocrFrameWidth * 0.99f).toInt()) return@mapNotNull null
             val centerY = box.centerY()
-            val minY = (ocrFrameHeight * 0.04f).toInt()
+            val minY = (ocrFrameHeight * 0.01f).toInt()
             if (centerY < minY) return@mapNotNull null
             Candidate(cleaned, box.top, centerY)
         }
