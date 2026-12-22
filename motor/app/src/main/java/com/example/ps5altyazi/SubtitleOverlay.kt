@@ -1,0 +1,89 @@
+package com.example.ps5altyazi
+
+import android.content.Context
+import android.graphics.Color
+import android.graphics.PixelFormat
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.hardware.display.DisplayManager
+import android.util.DisplayMetrics
+import android.util.TypedValue
+import android.view.Display
+import android.view.Gravity
+import android.view.WindowManager
+import android.widget.TextView
+
+fun realScreen(ctx: Context): IntArray {
+    val dm = DisplayMetrics()
+    @Suppress("DEPRECATION")
+    (ctx.getSystemService(Context.DISPLAY_SERVICE) as DisplayManager)
+        .getDisplay(Display.DEFAULT_DISPLAY).getRealMetrics(dm)
+    return intArrayOf(dm.widthPixels, dm.heightPixels, dm.densityDpi)
+}
+
+class SubtitleOverlay(ctx: Context, private val cfg: Cfg) {
+    private val app = ctx.applicationContext
+    private val wm = app.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+    private val tv = TextView(app)
+    private var attached = false
+
+    companion object {
+        val COLORS = intArrayOf(Color.WHITE, Color.YELLOW, 0xFF80F0FF.toInt())
+    }
+
+    private fun params(): WindowManager.LayoutParams {
+        val sc = realScreen(app)
+        return WindowManager.LayoutParams(
+            sc[0] * cfg.widthPct / 100,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+            y = sc[1] * cfg.posY / 100
+        }
+    }
+
+    /** Ayarları okuyup görünümü günceller. */
+    fun apply() {
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, cfg.textSize.toFloat())
+        tv.setTextColor(COLORS[cfg.color.coerceIn(0, COLORS.size - 1)])
+        val gameTypeface = if (cfg.useGameFont) {
+            try {
+                when (cfg.gameId) {
+                    "rdr2" -> Typeface.createFromAsset(app.assets, "fonts/rdr2-chinese-rocks.ttf")
+                    "elden-ring" -> Typeface.createFromAsset(app.assets, "fonts/elden-ring-agmena-pro-book.ttf")
+                    else -> Typeface.DEFAULT
+                }
+            } catch (_: Exception) { Typeface.DEFAULT }
+        } else Typeface.DEFAULT
+        tv.typeface = if (cfg.bold && !cfg.useGameFont) Typeface.create(gameTypeface, Typeface.BOLD) else gameTypeface
+        tv.gravity = Gravity.CENTER
+        tv.setShadowLayer(6f, 0f, 0f, Color.BLACK)
+        val pad = (12 * app.resources.displayMetrics.density).toInt()
+        tv.setPadding(pad, pad / 2, pad, pad / 2)
+        tv.background = GradientDrawable().apply {
+            setColor(Color.argb(cfg.bgAlpha * 255 / 100, 0, 0, 0))
+            cornerRadius = pad.toFloat()
+        }
+        if (attached) try { wm.updateViewLayout(tv, params()) } catch (_: Exception) {}
+    }
+
+    fun show(text: String) {
+        tv.text = text
+        apply()
+        if (!attached) {
+            try { wm.addView(tv, params()); attached = true } catch (_: Exception) {}
+        }
+    }
+
+    fun hide() {
+        if (attached) {
+            try { wm.removeView(tv) } catch (_: Exception) {}
+            attached = false
+        }
+    }
+}
