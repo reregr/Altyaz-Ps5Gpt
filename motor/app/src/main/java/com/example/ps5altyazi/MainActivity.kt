@@ -201,14 +201,14 @@ class MainActivity : Activity() {
 
         title(root, "Tarama")
         root.addView(CheckBox(this).apply {
-            text = "Tam ekran çeviri modu"
+            text = "Remote Play penceresinin tamamını tara"
             isChecked = cfg.fullScreenScan
             setOnCheckedChangeListener { _, checked ->
                 cfg.fullScreenScan = checked
                 toast(if (checked) "Tam ekran tarama açık" else "Seçili alan taraması açık")
             }
         })
-        note(root, "Açık: ekranın tamamındaki yazıları OCR ile tarar. Kapalı: yalnızca seçim karesini tarar. Çeviri, algılanan orijinal altyazının bulunduğu dikey hizaya yerleştirilir.")
+        note(root, "Açık: yalnızca paylaşımda seçtiğin Remote Play uygulama penceresinin tamamını tarar (menüler dâhil). Kapalı: Alan seç ile belirlediğin dikdörtgeni tarar.")
         seek(root, "Tarama aralığı", 300, 2000, cfg.intervalMs, " ms") { cfg.intervalMs = it }
         note(root, "Düşük değer = daha hızlı ama daha çok pil/işlemci. 600-800 ms iyi bir denge.")
         button(root, "Çevrilecek alanı seç (seçim karesi)") {
@@ -216,7 +216,7 @@ class MainActivity : Activity() {
                 startService(Intent(this, CaptureService::class.java).setAction(CaptureService.ACT_REGION))
             } else toast("Önce Başlat'a bas. Alanı Remote Play açıkken bildirimdeki 'Alan seç' ile yap.")
         }
-        note(root, "Seçim karesi yalnızca tam ekran modu kapalıyken kullanılır. Altyazı kutusunu mümkünse kaynak yazıların üstüne gelmeyecek bir yere taşı.")
+        note(root, "Bu düğme, tam ekran modu kapalıyken taranacak alanı belirler. Tam ekran modunda seçim karesi kullanılmaz.")
 
         title(root, "Çalıştır")
         button(root, "Başlat / Durdur") {
@@ -225,7 +225,7 @@ class MainActivity : Activity() {
                 startService(Intent(this, CaptureService::class.java).setAction(CaptureService.ACT_STOP))
             } else startCapture()
         }
-        note(root, "Ekran paylaşımı sorulunca Tüm ekranı seç. Çeviri katmanı her OCR görüntüsü alınırken kısa süre gizlenir; böylece kendi yazısını kaynak altyazı sanıp tekrar okuması önlenir. Motor değişimleri Android bildiriminde gösterilir.")
+        note(root, "ÖNEMLİ: Ekran paylaşımı penceresinde 'Tek bir uygulama' seçeneğini seç ve listeden PS Remote Play'i seç. 'Tüm ekran' seçersen uygulama dışındaki yazılar da yakalanır. Tek uygulama yakalamasında çeviri katmanı gizlenmez; böylece altyazı gidip gelmez. Motor değişimleri Android bildiriminde gösterilir.")
     }
 
     private fun toast(t: String) = Toast.makeText(this, t, Toast.LENGTH_LONG).show()
@@ -262,7 +262,7 @@ class MainActivity : Activity() {
                     .putExtra(CaptureService.EXTRA_CODE, rc)
                     .putExtra(CaptureService.EXTRA_DATA, d)
             )
-            toast("Başladı. Remote Play'i aç; alanı bildirimdeki 'Alan seç' ile ayarla.")
+            toast("Başladı. Paylaşımda PS Remote Play uygulamasını seç; alan modundaysan bildirimden Alan seç.")
             moveTaskToBack(true)
         }
     }
