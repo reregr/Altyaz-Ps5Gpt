@@ -4,6 +4,9 @@ import android.content.Context
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.Typeface
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.style.StyleSpan
 import android.graphics.drawable.GradientDrawable
 import android.hardware.display.DisplayManager
 import android.util.DisplayMetrics
@@ -29,7 +32,7 @@ class SubtitleOverlay(ctx: Context, private val cfg: Cfg) {
     private var sourceAnchorY: Int? = null
 
     companion object {
-        val COLORS = intArrayOf(Color.WHITE, Color.YELLOW, 0xFF80F0FF.toInt())
+        val COLORS = intArrayOf(0xFFD2D2D2.toInt(), Color.WHITE, Color.YELLOW, 0xFF80F0FF.toInt())
     }
 
     private fun params(): WindowManager.LayoutParams {
@@ -62,8 +65,8 @@ class SubtitleOverlay(ctx: Context, private val cfg: Cfg) {
             } catch (_: Exception) { Typeface.DEFAULT }
         } else Typeface.DEFAULT
         tv.typeface = gameTypeface
-        // Özel oyun fontlarının çoğunda ayrı Bold dosyası yok; paint ile kalınlaştır.
-        tv.paint.isFakeBoldText = cfg.bold
+        // Kalınlık yalnızca konuşmacı etiketine Spannable ile uygulanır.
+        tv.paint.isFakeBoldText = false
         tv.gravity = Gravity.CENTER
         tv.setShadowLayer(6f, 0f, 0f, Color.BLACK)
         val pad = (12 * app.resources.displayMetrics.density).toInt()
@@ -77,7 +80,13 @@ class SubtitleOverlay(ctx: Context, private val cfg: Cfg) {
 
     fun show(text: String, anchorY: Int? = null) {
         sourceAnchorY = anchorY
-        tv.text = text
+        val styled = SpannableString(text)
+        // Konuşmacı adı kalın; diyalog metni normal ağırlıkta kalır.
+        val speaker = Regex("(?m)^\\s*([\\p{L}][\\p{L} .'-]{0,28}:)").find(text)
+        if (speaker != null) {
+            styled.setSpan(StyleSpan(Typeface.BOLD), speaker.range.first, speaker.range.last + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+        tv.text = styled
         apply()
         if (!attached) {
             try { wm.addView(tv, params()); attached = true } catch (_: Exception) {}
