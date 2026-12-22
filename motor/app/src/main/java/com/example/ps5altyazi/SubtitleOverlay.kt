@@ -26,6 +26,7 @@ class SubtitleOverlay(ctx: Context, private val cfg: Cfg) {
     private val wm = app.getSystemService(Context.WINDOW_SERVICE) as WindowManager
     private val tv = TextView(app)
     private var attached = false
+    private var sourceAnchorY: Int? = null
 
     companion object {
         val COLORS = intArrayOf(Color.WHITE, Color.YELLOW, 0xFF80F0FF.toInt())
@@ -43,7 +44,7 @@ class SubtitleOverlay(ctx: Context, private val cfg: Cfg) {
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-            y = sc[1] * cfg.posY / 100
+            y = (sourceAnchorY ?: (sc[1] * cfg.posY / 100)).coerceIn(0, (sc[1] - 80).coerceAtLeast(0))
         }
     }
 
@@ -72,7 +73,8 @@ class SubtitleOverlay(ctx: Context, private val cfg: Cfg) {
         if (attached) try { wm.updateViewLayout(tv, params()) } catch (_: Exception) {}
     }
 
-    fun show(text: String) {
+    fun show(text: String, anchorY: Int? = null) {
+        sourceAnchorY = anchorY
         tv.text = text
         apply()
         if (!attached) {
