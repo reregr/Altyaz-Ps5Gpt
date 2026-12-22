@@ -42,7 +42,7 @@ class MainActivity : Activity() {
         "en" to "İngilizce", "es" to "İspanyolca", "fr" to "Fransızca",
         "de" to "Almanca", "it" to "İtalyanca", "pt" to "Portekizce"
     )
-    private val colors = arrayOf("Beyaz", "Sarı", "Açık mavi")
+    private val colors = arrayOf("Açık gri (oyun altyazısı)", "Beyaz", "Sarı", "Açık mavi")
     private val translationModes = arrayOf(
         "Otomatik (Oyun kütüphanesi → Gemini → ML Kit)" to "auto",
         "Yalnızca oyun kütüphanesi" to "dictionary",
@@ -177,7 +177,7 @@ class MainActivity : Activity() {
         seek(root, "Arka plan koyuluğu", 0, 100, cfg.bgAlpha, " %") { cfg.bgAlpha = it }
         seek(root, "Dikey konum (üstten)", 0, 90, cfg.posY, " %") { cfg.posY = it }
         seek(root, "Kutu genişliği", 30, 100, cfg.widthPct, " %") { cfg.widthPct = it }
-        root.addView(TextView(this).apply { text = "Yazı rengi"; setPadding(0, dp(10), 0, 0) })
+        root.addView(TextView(this).apply { text = "Yazı rengi (varsayılan: açık gri)"; setPadding(0, dp(10), 0, 0) })
         spColor = Spinner(this)
         spColor.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, colors)
         spColor.setSelection(cfg.color.coerceIn(0, colors.size - 1))
@@ -186,10 +186,6 @@ class MainActivity : Activity() {
             override fun onNothingSelected(p: AdapterView<*>?) {}
         }
         root.addView(spColor)
-        root.addView(CheckBox(this).apply {
-            text = "Kalın yazı"; isChecked = cfg.bold
-            setOnCheckedChangeListener { _, c -> cfg.bold = c; preview?.apply() }
-        })
         button(root, "Önizlemeyi aç / kapat") {
             if (!Settings.canDrawOverlays(this)) { toast("Önce üstte gösterme iznini ver"); return@button }
             val p = preview
