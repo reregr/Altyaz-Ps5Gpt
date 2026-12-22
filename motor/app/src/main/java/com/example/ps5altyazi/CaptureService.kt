@@ -356,7 +356,7 @@ class CaptureService : Service() {
                 }
             }
         } else {
-            runMlFallback(src, my)
+            runMlFallback(src, my, anchorY)
         }
     }
 
