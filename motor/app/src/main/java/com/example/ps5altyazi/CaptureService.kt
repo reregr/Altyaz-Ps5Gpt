@@ -91,6 +91,7 @@ class CaptureService : Service() {
     private var lastRaw = ""
     private var pending = ""
     private var lastShown = ""
+    private var lastAnchorY: Int? = null
     private var empty = 0
     private var seq = 0
     private var geminiNext = 0L
@@ -168,7 +169,14 @@ class CaptureService : Service() {
             prepareTranslator()
             if (!paused && !busy) {
                 busy = true
-                bg.post { if (!capture()) busy = false }
+                // Overlay kendi çevirisini OCR'ın tekrar okumasını engellemek için kare alınırken gizle.
+                overlay.hide()
+                bg.postDelayed({
+                    if (!capture()) {
+                        busy = false
+                        main.post { if (lastShown.isNotEmpty() && !paused) overlay.show(lastShown, lastAnchorY) }
+                    }
+                }, 65L)
             }
             main.postDelayed(this, cfg.intervalMs.toLong())
         }
@@ -244,6 +252,9 @@ class CaptureService : Service() {
             img.close()
         }
 
+        // Kare overlay gizliyken alındı. Bitmap artık bağımsız; çeviriyi yeniden gösterebiliriz.
+        main.post { if (lastShown.isNotEmpty() && !paused) overlay.show(lastShown, lastAnchorY) }
+
         // Büyüt + gri tonlama + kontrast artır: OCR doğruluğu için
         val scale = (1500f / crop.width).coerceIn(1f, 3f)
         val out = Bitmap.createBitmap(
@@ -288,7 +299,7 @@ class CaptureService : Service() {
             val centerX = box.centerX()
             if (centerX < (ocrFrameWidth * 0.08f).toInt() || centerX > (ocrFrameWidth * 0.92f).toInt()) return@mapNotNull null
             val centerY = box.centerY()
-            val minY = if (cfg.fullScreenScan) (ocrFrameHeight * 0.45f).toInt() else (ocrFrameHeight * 0.04f).toInt()
+            val minY = (ocrFrameHeight * 0.04f).toInt()
             if (centerY < minY) return@mapNotNull null
             Candidate(cleaned, box.top, centerY)
         }
@@ -316,25 +327,35 @@ class CaptureService : Service() {
     private fun translate(src: String, anchorY: Int) {
         val my = ++seq
         val cacheKey = norm(src)
-        resultCache[cacheKey]?.let { show(it, anchorY); setStatus("Kaynak: önbellek"); return }
+        resultCache[cacheKey]?.let { show(it, anchorY); setStatus("Çeviri kaynağı: önbellek"); return }
 
-        // Önce oyunun gerçek PackKey/PackLookup/PackFuzzy algoritmasıyla çevrimdışı eşleştir.
-        dictionary.lookupOcrMatch(src)?.let { match ->
-            resultCache[cacheKey] = match.text
-            show(match.text, anchorY)
-            setStatus("Kaynak: ${match.packId ?: "oyun"} yerel sözlüğü")
+        val mode = cfg.translationMode
+        if (mode == "auto" || mode == "dictionary") {
+            dictionary.lookupOcrMatch(src)?.let { match ->
+                resultCache[cacheKey] = match.text
+                show(match.text, anchorY)
+                setStatus("Çeviri kaynağı: ${match.packId ?: "oyun"} kütüphanesi")
+                return
+            }
+            if (mode == "dictionary") {
+                setStatus("Oyun kütüphanesinde eşleşme bulunamadı")
+                return
+            }
+            setStatus("Kütüphanede bulunamadı · Gemini deneniyor")
+        }
+        if (mode == "mlkit") {
+            runMlFallback(src, my, anchorY)
             return
         }
-
-        setStatus("Yerel sözlükte eşleşme yok · çeviri motoruna geçiliyor")
+        if (mode == "gemini") setStatus("Çeviri kaynağı: Gemini seçildi")
         val ctx = history.toList()
         history.add(src)
         while (history.size > 4) history.removeAt(0)
         val key = cfg.apiKey.trim()
         val now = SystemClock.elapsedRealtime()
-        if (key.isNotEmpty() && now >= geminiNext) {
+        if ((mode == "auto" || mode == "gemini") && key.isNotEmpty() && now >= geminiNext) {
             geminiNext = now + 4000
-            setStatus("Kaynak aranıyor: Gemini")
+            setStatus("Çeviri kaynağı: Gemini")
             net.execute {
                 val translated = Gemini.translate(
                     key,
@@ -348,15 +369,17 @@ class CaptureService : Service() {
                     if (!translated.isNullOrBlank()) {
                         resultCache[cacheKey] = translated
                         show(translated, anchorY)
-                        setStatus("Kaynak: Gemini")
-                    } else {
+                        setStatus("Çeviri kaynağı: Gemini")
+                    } else if (mode == "auto") {
                         setStatus("Gemini başarısız · ML Kit'e geçiliyor")
                         runMlFallback(src, my, anchorY)
-                    }
+                    } else setStatus("Gemini çevirisi başarısız")
                 }
             }
-        } else {
+        } else if (mode == "auto") {
             runMlFallback(src, my, anchorY)
+        } else if (mode == "gemini") {
+            setStatus(if (key.isBlank()) "Gemini seçili · API anahtarı eksik" else "Gemini bekleme süresinde")
         }
     }
 
@@ -373,13 +396,17 @@ class CaptureService : Service() {
             val result = fix(out, glossary())
             resultCache[norm(src)] = result
             show(result, anchorY)
-            setStatus("Kaynak: ML Kit")
+            setStatus("Çeviri kaynağı: ML Kit")
         }.addOnFailureListener {
             if (requestSeq == seq) setStatus("Çeviri başarısız: Gemini ve ML Kit")
         }
     }
 
-    private fun show(s: String, anchorY: Int) { lastShown = s; overlay.show(s, anchorY) }
+    private fun show(s: String, anchorY: Int) {
+        lastShown = s
+        lastAnchorY = anchorY
+        overlay.show(s, anchorY)
+    }
 
     private fun glossary(): Map<String, String> =
         cfg.glossary.lines().mapNotNull { l ->
