@@ -19,6 +19,10 @@ class Cfg(ctx: Context) {
     var model: String
         get() = s("model", "gemini-3.5-flash-lite")
         set(v) = p.edit().putString("model", v).apply()
+    /** auto: sözlük→Gemini→ML Kit; diğerleri seçili motoru tek başına kullanır. */
+    var translationMode: String
+        get() = s("translationMode", "auto")
+        set(v) = p.edit().putString("translationMode", v).apply()
     var gameId: String
         get() = s("gameId", "rdr2")
         set(v) = p.edit().putString("gameId", v).apply()
