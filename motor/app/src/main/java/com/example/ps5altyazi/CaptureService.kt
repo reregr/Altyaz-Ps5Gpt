@@ -44,6 +44,7 @@ import com.google.mlkit.nl.translate.Translation
 import com.google.mlkit.nl.translate.Translator
 import com.google.mlkit.nl.translate.TranslatorOptions
 import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.text.Text
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import java.util.concurrent.Executors
@@ -93,7 +94,11 @@ class CaptureService : Service() {
     private var empty = 0
     private var seq = 0
     private var geminiNext = 0L
-    private var deferredMlText: Pair<String, Int>? = null
+    private var deferredMlText: Triple<String, Int, Int>? = null
+    private var cropOriginY = 0
+    private var ocrScale = 1f
+    private var ocrFrameWidth = 1
+    private var ocrFrameHeight = 1
     private val resultCache = object : LinkedHashMap<String, String>(128, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>?): Boolean = size > 500
     }
@@ -188,7 +193,7 @@ class CaptureService : Service() {
                     modelReady = true
                     val waiting = deferredMlText
                     deferredMlText = null
-                    if (waiting != null) runMlFallback(waiting.first, waiting.second)
+                    if (waiting != null) runMlFallback(waiting.first, waiting.second, waiting.third)
                     else setStatus("OCR hazır · yerel kaynak eşlemesi bekleniyor")
                 }
             }
@@ -224,12 +229,14 @@ class CaptureService : Service() {
             val screen = Bitmap.createBitmap(full, 0, 0, w, h)
             full.recycle()
             val c = if (cfg.fullScreenScan) {
+                cropOriginY = 0
                 screen
             } else {
                 val x = (cfg.rl * w).toInt().coerceIn(0, w - 2)
                 val y = (cfg.rt * h).toInt().coerceIn(0, h - 2)
                 val cw = ((cfg.rr - cfg.rl) * w).toInt().coerceIn(2, w - x)
                 val ch = ((cfg.rb - cfg.rt) * h).toInt().coerceIn(2, h - y)
+                cropOriginY = y
                 Bitmap.createBitmap(screen, x, y, cw, ch).also { screen.recycle() }
             }
             c
@@ -242,6 +249,9 @@ class CaptureService : Service() {
         val out = Bitmap.createBitmap(
             (crop.width * scale).toInt(), (crop.height * scale).toInt(), Bitmap.Config.ARGB_8888
         )
+        ocrScale = scale
+        ocrFrameWidth = out.width
+        ocrFrameHeight = out.height
         val k = 1.7f
         val t = (-0.5f * k + 0.5f) * 255f
         val cm = ColorMatrix().apply { setSaturation(0f) }
@@ -260,19 +270,34 @@ class CaptureService : Service() {
         crop.recycle()
 
         recognizer.process(InputImage.fromBitmap(out, 0))
-            .addOnSuccessListener { onText(it.text); busy = false; out.recycle() }
+            .addOnSuccessListener { onText(it); busy = false; out.recycle() }
             .addOnFailureListener { busy = false; out.recycle() }
         return true
     }
 
     // ---------- Metin işleme (main thread) ----------
 
-    private fun onText(raw: String) {
-        val text = raw.lineSequence()
-            .map { OcrNoise.clean(it) }
-            .filter { it.isNotBlank() }
-            .joinToString("\n")
-            .trim()
+    private fun onText(result: Text) {
+        // Tam ekran taramada ekranın altındaki altyazı satırlarına odaklan.
+        // Seçili alan modunda kullanıcı zaten altyazı bölgesini çizmiştir.
+        data class Candidate(val text: String, val top: Int, val centerY: Int)
+        val candidates = result.textBlocks.flatMap { it.lines }.mapNotNull { line ->
+            val box = line.boundingBox ?: return@mapNotNull null
+            val cleaned = OcrNoise.clean(line.text).trim()
+            if (cleaned.length < 3 || cleaned.count { it.isLetter() } < cleaned.length * 0.45) return@mapNotNull null
+            val centerX = box.centerX()
+            if (centerX < (ocrFrameWidth * 0.08f).toInt() || centerX > (ocrFrameWidth * 0.92f).toInt()) return@mapNotNull null
+            val centerY = box.centerY()
+            val minY = if (cfg.fullScreenScan) (ocrFrameHeight * 0.45f).toInt() else (ocrFrameHeight * 0.04f).toInt()
+            if (centerY < minY) return@mapNotNull null
+            Candidate(cleaned, box.top, centerY)
+        }
+        val bottom = candidates.maxOfOrNull { it.centerY }
+        val selected = if (bottom == null) emptyList() else candidates
+            .filter { bottom - it.centerY <= (ocrFrameHeight * 0.20f).toInt() }
+            .sortedBy { it.top }
+        val text = selected.joinToString("\n") { it.text }.trim()
+        val anchorY = selected.minOfOrNull { it.top }?.let { cropOriginY + (it / ocrScale).toInt() }
         val letters = text.count { it.isLetter() }
         if (text.length < 3 || letters < text.length * 0.5) {
             if (++empty >= 3 && lastShown.isNotEmpty()) {
@@ -281,26 +306,27 @@ class CaptureService : Service() {
             return
         }
         empty = 0
-        if (norm(text) == norm(lastShown)) return   // kendi altyazımızı okuduysak atla
-        if (similar(text, lastRaw)) return          // aynı satır
-        if (!similar(text, pending)) { pending = text; return } // yazı değişiyor, oturmasını bekle
+        if (norm(text) == norm(lastShown)) return
+        if (similar(text, lastRaw)) return
+        if (!similar(text, pending)) { pending = text; return }
         lastRaw = text
-        translate(text)
+        translate(text, anchorY ?: (realScreen(this)[1] * cfg.posY / 100))
     }
 
-    private fun translate(src: String) {
+    private fun translate(src: String, anchorY: Int) {
         val my = ++seq
         val cacheKey = norm(src)
-        resultCache[cacheKey]?.let { show(it); setStatus("Kaynak: önbellek"); return }
+        resultCache[cacheKey]?.let { show(it, anchorY); setStatus("Kaynak: önbellek"); return }
 
         // Önce oyunun gerçek PackKey/PackLookup/PackFuzzy algoritmasıyla çevrimdışı eşleştir.
-        dictionary.lookupOcrText(src)?.let {
-            resultCache[cacheKey] = it
-            show(it)
-            setStatus("Kaynak: yerel JSON")
+        dictionary.lookupOcrMatch(src)?.let { match ->
+            resultCache[cacheKey] = match.text
+            show(match.text, anchorY)
+            setStatus("Kaynak: ${match.packId ?: "oyun"} yerel sözlüğü")
             return
         }
 
+        setStatus("Yerel sözlükte eşleşme yok · çeviri motoruna geçiliyor")
         val ctx = history.toList()
         history.add(src)
         while (history.size > 4) history.removeAt(0)
@@ -321,11 +347,11 @@ class CaptureService : Service() {
                     if (my != seq) return@post
                     if (!translated.isNullOrBlank()) {
                         resultCache[cacheKey] = translated
-                        show(translated)
+                        show(translated, anchorY)
                         setStatus("Kaynak: Gemini")
                     } else {
                         setStatus("Gemini başarısız · ML Kit'e geçiliyor")
-                        runMlFallback(src, my)
+                        runMlFallback(src, my, anchorY)
                     }
                 }
             }
@@ -334,11 +360,11 @@ class CaptureService : Service() {
         }
     }
 
-    private fun runMlFallback(src: String, requestSeq: Int) {
+    private fun runMlFallback(src: String, requestSeq: Int, anchorY: Int) {
         if (requestSeq != seq) return
         val t = translator
         if (t == null || !modelReady) {
-            deferredMlText = src to requestSeq
+            deferredMlText = Triple(src, requestSeq, anchorY)
             setStatus("Gemini kullanılamadı · ML Kit hazırlanıyor")
             return
         }
@@ -346,14 +372,14 @@ class CaptureService : Service() {
             if (requestSeq != seq) return@addOnSuccessListener
             val result = fix(out, glossary())
             resultCache[norm(src)] = result
-            show(result)
+            show(result, anchorY)
             setStatus("Kaynak: ML Kit")
         }.addOnFailureListener {
             if (requestSeq == seq) setStatus("Çeviri başarısız: Gemini ve ML Kit")
         }
     }
 
-    private fun show(s: String) { lastShown = s; overlay.show(s) }
+    private fun show(s: String, anchorY: Int) { lastShown = s; overlay.show(s, anchorY) }
 
     private fun glossary(): Map<String, String> =
         cfg.glossary.lines().mapNotNull { l ->
