@@ -7,6 +7,7 @@ import android.graphics.Typeface
 import android.text.SpannableString
 import android.text.Spanned
 import android.text.style.StyleSpan
+import android.text.style.ForegroundColorSpan
 import android.graphics.drawable.GradientDrawable
 import android.hardware.display.DisplayManager
 import android.util.DisplayMetrics
@@ -54,7 +55,7 @@ class SubtitleOverlay(ctx: Context, private val cfg: Cfg) {
     /** Ayarları okuyup görünümü günceller. */
     fun apply() {
         tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, cfg.textSize.toFloat())
-        tv.setTextColor(COLORS[cfg.color.coerceIn(0, COLORS.size - 1)])
+        tv.setTextColor(Color.WHITE)
         val gameTypeface = if (cfg.useGameFont) {
             try {
                 when (cfg.gameId) {
@@ -85,6 +86,7 @@ class SubtitleOverlay(ctx: Context, private val cfg: Cfg) {
         val speaker = Regex("(?m)^\\s*([\\p{L}][\\p{L} .'-]{0,28}:)").find(text)
         if (speaker != null) {
             styled.setSpan(StyleSpan(Typeface.BOLD), speaker.range.first, speaker.range.last + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            styled.setSpan(ForegroundColorSpan(0xFFD2D2D2.toInt()), speaker.range.first, speaker.range.last + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
         tv.text = styled
         apply()
