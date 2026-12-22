@@ -14,50 +14,42 @@ concurrency:
 
 jobs:
   build-apk:
-    name: Build SizYapmazsanizBenYaparim APK
+    name: Build PS5Altyazi engine APK
     runs-on: ubuntu-24.04
-    timeout-minutes: 75
+    timeout-minutes: 60
     steps:
-      - name: Checkout source and submodules
+      - name: Checkout source
         uses: actions/checkout@v4
-        with:
-          submodules: recursive
-          fetch-depth: 0
 
       - name: Set up Java 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
-          cache: gradle
 
-      - name: Set up Android SDK
+      - name: Set up Android command-line tools
         uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+          accept-android-sdk-licenses: true
 
-      - name: Install Android SDK, NDK and CMake
+      - name: Install Android SDK packages
         run: |
-          sdkmanager --install \
-            "platform-tools" \
-            "platforms;android-36" \
-            "build-tools;36.0.0" \
-            "ndk;26.1.10909125" \
-            "cmake;3.22.1"
+          sdkmanager --install "platforms;android-34" "build-tools;34.0.0" "platform-tools"
 
-      - name: Validate Gradle wrapper
-        working-directory: android
-        run: |
-          chmod +x ./gradlew
-          ./gradlew --version
+      - name: Set up Gradle 8.7
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
 
-      - name: Build F-Droid debug APK
-        working-directory: android
-        run: ./gradlew --no-daemon --stacktrace :app:assembleFdroidDebug
+      - name: Build motor debug APK
+        run: gradle -p motor --no-daemon --stacktrace :app:assembleDebug
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: SizYapmazsanizBenYaparim-debug-apk
-          path: android/app/build/outputs/apk/fdroid/debug/*.apk
+          name: PS5Altyazi-motor-debug-apk
+          path: motor/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           retention-days: 30
 
@@ -65,9 +57,9 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: android-build-failure-reports
+          name: motor-build-failure-reports
           path: |
-            android/app/build/reports/**
-            android/app/build/outputs/logs/**
+            motor/app/build/reports/**
+            motor/app/build/outputs/logs/**
           if-no-files-found: ignore
           retention-days: 14
