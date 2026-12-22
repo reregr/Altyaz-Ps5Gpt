@@ -61,7 +61,9 @@ class SubtitleOverlay(ctx: Context, private val cfg: Cfg) {
                 }
             } catch (_: Exception) { Typeface.DEFAULT }
         } else Typeface.DEFAULT
-        tv.typeface = if (cfg.bold && !cfg.useGameFont) Typeface.create(gameTypeface, Typeface.BOLD) else gameTypeface
+        tv.typeface = gameTypeface
+        // Özel oyun fontlarının çoğunda ayrı Bold dosyası yok; paint ile kalınlaştır.
+        tv.paint.isFakeBoldText = cfg.bold
         tv.gravity = Gravity.CENTER
         tv.setShadowLayer(6f, 0f, 0f, Color.BLACK)
         val pad = (12 * app.resources.displayMetrics.density).toInt()
