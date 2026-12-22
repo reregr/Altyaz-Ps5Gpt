@@ -43,7 +43,9 @@ class GameDictionary(private val context: Context) {
 
     /** İngilizce OCR metnini önce tam hash, sonra OCR toleranslı fuzzy paket eşleştirmesiyle arar. */
     fun lookupOcrMatch(source: String) = library?.let { current ->
-        if (source.isBlank()) null else PackTranslation.match(current, source)
+        if (source.isBlank()) null else PackTranslation.match(source) { query ->
+            current.findWithPack(query) ?: current.nearestWithPack(query)
+        }
     }
 
     fun lookupOcrText(source: String): String? = lookupOcrMatch(source)?.text
