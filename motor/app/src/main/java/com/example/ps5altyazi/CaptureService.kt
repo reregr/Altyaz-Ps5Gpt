@@ -304,9 +304,16 @@ class CaptureService : Service() {
             Candidate(cleaned, box.top, centerY)
         }
         val bottom = candidates.maxOfOrNull { it.centerY }
-        val selected = if (bottom == null) emptyList() else candidates
-            .filter { bottom - it.centerY <= (ocrFrameHeight * 0.20f).toInt() }
-            .sortedBy { it.top }
+        // Tam ekran modunda görünen metinlerin tamamını sırayla birleştir;
+        // normal modda altyazının en altındaki satır kümesini kullan.
+        val selected = if (cfg.fullScreenScan) {
+            candidates.sortedBy { it.top }
+        } else if (bottom == null) {
+            emptyList()
+        } else {
+            candidates.filter { bottom - it.centerY <= (ocrFrameHeight * 0.20f).toInt() }
+                .sortedBy { it.top }
+        }
         val text = selected.joinToString("\n") { it.text }.trim()
         val anchorY = selected.minOfOrNull { it.top }?.let { cropOriginY + (it / ocrScale).toInt() }
         val letters = text.count { it.isLetter() }
