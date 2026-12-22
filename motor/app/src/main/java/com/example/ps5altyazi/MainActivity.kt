@@ -35,6 +35,7 @@ class MainActivity : Activity() {
     private lateinit var spLang: Spinner
     private lateinit var spGame: Spinner
     private lateinit var spColor: Spinner
+    private lateinit var spTranslationMode: Spinner
     private var changingGameProfile = false
 
     private val langs = arrayOf(
@@ -42,6 +43,12 @@ class MainActivity : Activity() {
         "de" to "Almanca", "it" to "İtalyanca", "pt" to "Portekizce"
     )
     private val colors = arrayOf("Beyaz", "Sarı", "Açık mavi")
+    private val translationModes = arrayOf(
+        "Otomatik (Oyun kütüphanesi → Gemini → ML Kit)" to "auto",
+        "Yalnızca oyun kütüphanesi" to "dictionary",
+        "Yalnızca Gemini" to "gemini",
+        "Yalnızca ML Kit" to "mlkit"
+    )
     private val games = arrayOf("rdr2" to "Red Dead Redemption 2", "elden-ring" to "Elden Ring")
     private val sample = "Örnek altyazı: Evlat, bu savaş daha bitmedi."
 
@@ -145,6 +152,12 @@ class MainActivity : Activity() {
         note(root, "RDR2 ve Elden Ring çevrimdışı oyun paketleri uygulamaya dahildir.")
 
         title(root, "Dil ve çeviri")
+        root.addView(TextView(this).apply { text = "Çeviri motoru" })
+        spTranslationMode = Spinner(this)
+        spTranslationMode.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, translationModes.map { it.first })
+        spTranslationMode.setSelection(translationModes.indexOfFirst { it.second == cfg.translationMode }.coerceAtLeast(0))
+        root.addView(spTranslationMode)
+        note(root, "Otomatik modda önce oyun kütüphanesi denenir; bulunamazsa Gemini, o da başarısızsa ML Kit kullanılır. Geçiş bilgisi yalnızca Android bildiriminde görünür.")
         root.addView(TextView(this).apply { text = "Oyunun dili" })
         spLang = Spinner(this)
         spLang.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, langs.map { it.second })
@@ -199,7 +212,7 @@ class MainActivity : Activity() {
                 toast(if (checked) "Tam ekran tarama açık" else "Seçili alan taraması açık")
             }
         })
-        note(root, "Açık: ekranın tamamındaki yazıları OCR ile tarar. Kapalı: yalnızca seçim karesini tarar. Bulunan yazıların Türkçe çevirisi, Altyazı görünümü bölümünde senin ayarladığın sabit kutuda gösterilir; kutunun konumunu uygulama otomatik değiştirmez.")
+        note(root, "Açık: ekranın tamamındaki yazıları OCR ile tarar. Kapalı: yalnızca seçim karesini tarar. Çeviri, algılanan orijinal altyazının bulunduğu dikey hizaya yerleştirilir.")
         seek(root, "Tarama aralığı", 300, 2000, cfg.intervalMs, " ms") { cfg.intervalMs = it }
         note(root, "Düşük değer = daha hızlı ama daha çok pil/işlemci. 600-800 ms iyi bir denge.")
         button(root, "Çevrilecek alanı seç (seçim karesi)") {
@@ -216,13 +229,14 @@ class MainActivity : Activity() {
                 startService(Intent(this, CaptureService::class.java).setAction(CaptureService.ACT_STOP))
             } else startCapture()
         }
-        note(root, "Ekran paylaşımı sorulunca Tüm ekranı seç. Tam ekran modu tarama alanını; Dikey konum ve Kutu genişliği ise Türkçe çevirinin gösterileceği yeri belirler. Bu iki ayar birbirinden bağımsızdır.")
+        note(root, "Ekran paylaşımı sorulunca Tüm ekranı seç. Çeviri katmanı her OCR görüntüsü alınırken kısa süre gizlenir; böylece kendi yazısını kaynak altyazı sanıp tekrar okuması önlenir. Motor değişimleri Android bildiriminde gösterilir.")
     }
 
     private fun toast(t: String) = Toast.makeText(this, t, Toast.LENGTH_LONG).show()
 
     private fun saveFields() {
         cfg.srcLang = langs[spLang.selectedItemPosition].first
+        cfg.translationMode = translationModes[spTranslationMode.selectedItemPosition].second
         cfg.gameId = games[spGame.selectedItemPosition].first
         cfg.game = games[spGame.selectedItemPosition].second
         cfg.apiKey = etKey.text.toString().trim()
